@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BukuKas — Piutang &amp; Denda Otomatis</title>
+<style>
+:root{--bg:#f4f5fb;--card:#fff;--tx:#1e2235;--mut:#6b7185;--bd:#e3e5f0;--pri:#4f46e5;--on:#fff;--priS:#eef0ff;--ok:#0f9d6b;--okS:#e1f6ee;--bad:#d6334a;--badS:#fde8eb}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1220;--card:#1a1e33;--tx:#e8eaf6;--mut:#98a0bd;--bd:#2b3050;--pri:#8b87ff;--on:#10122a;--priS:#25274a;--ok:#3ecf9a;--okS:#123a2e;--bad:#ff6b81;--badS:#40202a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.w{max-width:560px;margin:0 auto;padding:16px 14px 40px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 6px}.sub{color:var(--mut);font-size:12px;margin:2px 0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:12px;margin-bottom:10px}.grid .card{margin:0}
+.k{font-size:11px;color:var(--mut)}.v{font-size:17px;font-weight:800}
+.tabs{display:flex;gap:4px;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:4px;margin-bottom:12px}
+.tabs button{flex:1;border:0;background:none;color:var(--mut);padding:9px 4px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer}.tabs button.on{background:var(--pri);color:var(--on)}
+label{display:block;font-size:12px;font-weight:600;margin:9px 0 3px}
+input,select{width:100%;padding:10px 12px;border:1px solid var(--bd);border-radius:12px;background:var(--bg);color:var(--tx);font:inherit}
+.btn{border:0;border-radius:12px;padding:9px 13px;font-weight:700;cursor:pointer;background:var(--pri);color:var(--on);font-size:13px;text-decoration:none;display:inline-block}
+.btn.s{background:var(--priS);color:var(--pri)}.btn.g{background:var(--okS);color:var(--ok)}.btn.r{background:var(--badS);color:var(--bad)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.bar{height:7px;background:var(--bd);border-radius:9px;overflow:hidden;margin:6px 0 3px}.bar i{display:block;height:100%;background:var(--pri)}.bar i.ok{background:var(--ok)}
+.b{font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;display:inline-block}.b.ok{background:var(--okS);color:var(--ok)}.b.bad{background:var(--badS);color:var(--bad)}.b.mut{background:var(--bd);color:var(--mut)}
+.empty{text-align:center;color:var(--mut);padding:24px 10px}.toast{background:var(--tx);color:var(--bg);border-radius:12px;padding:10px 14px;font-weight:600;font-size:12px;margin-bottom:10px}.hide{display:none}
+</style>
+</head>
+<body>
+<div class="w"><div id="toast" class="toast hide"></div><div id="app"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== ISI DUA BARIS INI (Supabase > Settings > API) =====
+const SUPABASE_URL='ISI_PROJECT_URL_KAMU', SUPABASE_KEY='ISI_ANON_PUBLIC_KEY_KAMU';
+// =========================================================
+const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const TOKEN=new URLSearchParams(location.search).get('t');
+const $=s=>document.querySelector(s),app=$('#app');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rp=n=>'Rp '+Math.round(n).toLocaleString('id-ID');
+const MON=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+const fd=s=>{const a=s.split('-').map(Number);return a[2]+' '+MON[a[1]-1]+' '+a[0]};
+const TZ=()=>new Date(Date.now()+252e5).toISOString().slice(0,10);
+const U=s=>{const a=s.split('-').map(Number);return Date.UTC(a[0],a[1]-1,a[2])};
+const add=(s,n)=>new Date(U(s)+n*864e5).toISOString().slice(0,10);
+const diff=(a,b)=>Math.round((U(b)-U(a))/864e5);
+const nwa=r=>{let d=String(r||'').replace(/\D/g,'');if(d[0]==='0')d='62'+d.slice(1);else if(d[0]==='8')d='62'+d;return d};
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.remove('hide');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add('hide'),4500)};
+const card=(k,v,c)=>'<div class="card"><div class="k">'+k+'</div><div class="v"'+(c?' style="color:'+c+'"':'')+'>'+v+'</div></div>';
+const link=c=>location.origin+location.pathname+'?t='+c.token;
+const waUrl=(n,m)=>'https://wa.me/'+(n||'')+'?text='+encodeURIComponent(m);
+
+function ev(t){
+  const due=add(t.trx_date,t.tempo),late=Math.max(0,diff(due,TZ())),pl=Math.max(0,t.amount-t.paid);
+  const pen=t.stopped?t.locked:late*t.fee,dl=Math.max(0,pen-t.pen_paid),th=Math.ceil(t.amount*t.stop_pct/100);
+  return{due,late,pl,dl,th,total:pl+dl,pct:Math.min(100,Math.round(t.paid*100/t.amount)),done:pl+dl===0};
+}
+function info(t,e){
+  let c,l;
+  if(e.done){c='ok';l='Lunas'}else if(t.stopped){c='ok';l='Denda berhenti'}else if(e.late>0){c='bad';l='Telat '+e.late+' hari'}else{c='mut';l='Jatuh tempo '+fd(e.due)}
+  return '<div class="k">'+esc(t.note||'Tanpa catatan')+' • '+fd(t.trx_date)+'</div><div style="margin:6px 0"><span class="b '+c+'">'+l+'</span></div>'+
+  '<div class="k row"><span>Pokok: <b>'+rp(t.amount)+'</b> (sisa '+rp(e.pl)+')</span><span>Denda: <b'+(e.dl?' style="color:var(--bad)"':'')+'>'+rp(e.dl)+'</b></span></div>'+
+  '<div class="bar"><i class="'+(e.pct>=t.stop_pct?'ok':'')+'" style="width:'+e.pct+'%"></i></div><div class="k">Terbayar '+e.pct+'% • target stop denda '+rp(e.th)+'</div>';
+}
+
+/* ================= CUSTOMER (tautan unik, tanpa login) ================= */
+let D=null,payOpen=null;
+async function custLoad(){
+  if(payOpen)return;
+  const r=await sb.rpc('cust_view',{p_token:TOKEN});
+  if(r.error||!r.data){app.innerHTML='<div class="empty">Tautan tagihan tidak valid.</div>';return}
+  D=r.data;renderCust();
+}
+function renderCust(){
+  const rows=D.trx.map(t=>({t,e:ev(t)}));let tot=0;rows.forEach(r=>tot+=r.e.total);
+  app.innerHTML='<h1>📒 Tagihan '+esc(D.name)+'</h1><p class="sub">Dari '+esc(D.owner||'pemberi piutang')+' • diperbarui otomatis</p>'+
+  '<div class="grid">'+card('Total tagihan',rp(tot),tot?'var(--bad)':'var(--ok)')+card('Jumlah transaksi',rows.length)+'</div>'+
+  (D.pay_info?'<div class="card"><div class="k">Cara pembayaran</div><b>'+esc(D.pay_info)+'</b></div>':'')+
+  D.last.map(x=>'<div class="toast">'+(x.status==='approved'?'✓ Pembayaran '+x.kind+' '+rp(x.amount)+' disetujui':'✕ Pembayaran '+x.kind+' '+rp(x.amount)+' ditolak')+'</div>').join('')+
+  (rows.length?rows.map(r=>{const t=r.t,e=r.e;
+    return '<div class="card">'+info(t,e)+(e.done?'':t.pending?'<div class="acts"><span class="b mut">⏳ Menunggu approval admin</span></div>':
+    payOpen===t.id?'':'<div class="acts"><button class="btn" data-a="open" data-id="'+t.id+'">Bayar / Cicil</button></div>')+
+    (payOpen===t.id?'<form data-f="pay" class="acts" style="display:block"><label>Jenis</label><select name="kind"><option value="pokok">Pokok</option><option value="denda">Denda</option></select><label>Nominal (Rp)</label><input name="amt" type="number" min="1" required value="'+(e.pl||e.dl)+'"><label>Bukti transfer (foto)</label><input name="file" type="file" accept="image/*" required><div class="acts"><button class="btn">Kirim ke admin</button><button type="button" class="btn r" data-a="cancel">Batal</button></div></form>':'')+'</div>'}).join(''):'<div class="empty">Belum ada tagihan.</div>');
+}
+function custBoot(){
+  custLoad();setInterval(custLoad,8000);
+  app.onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;payOpen=b.dataset.a==='open'?b.dataset.id:null;renderCust()};
+  app.onsubmit=async e=>{
+    e.preventDefault();const f=e.target,t=D.trx.find(x=>x.id===payOpen),amt=Math.round(+f.amt.value),file=f.file.files[0];
+    if(!t||!(amt>0)||!file){toast('Isi nominal dan pilih bukti transfer.');return}
+    f.querySelector('.btn').disabled=true;
+    const path=crypto.randomUUID()+'.'+((file.name.split('.').pop())||'jpg');
+    let r=await sb.storage.from('bukti').upload(path,file);
+    if(r.error){toast(r.error.message);f.querySelector('.btn').disabled=false;return}
+    r=await sb.rpc('cust_pay',{p_token:TOKEN,p_trx:t.id,p_kind:f.kind.value,p_amt:amt,p_proof:path});
+    if(r.error){toast(r.error.message);f.querySelector('.btn').disabled=false;return}
+    payOpen=null;await custLoad();toast('Terkirim. Menunggu approval admin.');
+  };
+}
+
+/* ================= ADMIN (login + realtime) ================= */
+let C=[],T=[],R=[],O={},UID=null,tab='trx',arm=null,rh=null;
+function loginView(){
+  app.innerHTML='<h1>📒 BukuKas</h1><p class="sub">Masuk untuk mengelola piutang. Pelanggan membuka tagihan lewat tautan unik dari kamu.</p>'+
+  '<form class="card" data-f="login"><label>Email</label><input name="email" type="email" required><label>Kata sandi (min. 6 karakter)</label><input name="pw" type="password" minlength="6" required><div class="acts"><button class="btn" data-m="in">Masuk</button><button class="btn s" data-m="up">Daftar</button></div></form>';
+}
+async function login(f,m){
+  const a={email:f.email.value.trim(),password:f.pw.value};
+  const r=m==='up'?await sb.auth.signUp(a):await sb.auth.signInWithPassword(a);
+  if(r.error){toast(r.error.message);return}
+  if(!r.data.session){toast('Cek email untuk konfirmasi, lalu masuk.');return}
+  start(r.data.session);
+}
+async function start(s){
+  UID=s.user.id;
+  await sb.from('owners').upsert({id:UID},{onConflict:'id',ignoreDuplicates:true});
+  shell(s.user.email);await loadAll();
+  sb.channel('rt').on('postgres_changes',{event:'*',schema:'public'},()=>{clearTimeout(rh);rh=setTimeout(loadAll,300)}).subscribe();
+}
+function shell(email){
+  app.innerHTML='<div class="row"><div><h1>📒 BukuKas</h1><div class="sub">'+esc(email)+' • realtime</div></div><div class="acts" style="margin:0"><button class="btn s" data-a="info">Info bayar</button><button class="btn r" data-a="out">Keluar</button></div></div>'+
+  '<div class="grid" id="sum"></div><div class="tabs"><button data-a="tab" data-v="trx">Piutang</button><button data-a="tab" data-v="cus">Pelanggan</button><button data-a="tab" data-v="req" id="tr">Bukti</button></div>'+
+  '<section id="p-trx"><form class="card" data-f="trx"><h2>Catat piutang</h2><label>Pelanggan</label><select name="c" id="x-c" required></select><label>Nominal pokok (Rp)</label><input name="a" type="number" min="1" required><label>Tanggal</label><input name="d" type="date" required value="'+TZ()+'"><label>Catatan</label><input name="n"><div class="row"><div style="flex:1"><label>Denda/hari</label><input name="f" type="number" min="0" value="2000"></div><div style="flex:1"><label>Tempo (hari)</label><input name="t" type="number" min="0" value="2"></div><div style="flex:1"><label>Stop (%)</label><input name="s" type="number" min="1" max="100" value="50"></div></div><div class="acts"><button class="btn">Simpan</button></div></form><div id="l-trx"></div></section>'+
+  '<section id="p-cus" class="hide"><form class="card" data-f="cus"><h2>Tambah pelanggan</h2><label>Nama</label><input name="n" required><label>Nomor WhatsApp</label><input name="w" inputmode="tel"><div class="acts"><button class="btn">Tambah</button></div></form><div id="l-cus"></div></section>'+
+  '<section id="p-req" class="hide"><div id="l-req"></div></section>';
+  setTab(tab);
+}
+function setTab(t){tab=t;['trx','cus','req'].forEach(k=>$('#p-'+k)&&$('#p-'+k).classList.toggle('hide',k!==t));document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===t))}
+async function loadAll(){
+  const q=await Promise.all([sb.from('customers').select('*').order('created_at',{ascending:false}),sb.from('trx').select('*').order('trx_date',{ascending:false}),sb.from('pay_requests').select('*').order('created_at',{ascending:false}).limit(40),sb.from('owners').select('*').maybeSingle()]);
+  C=q[0].data||[];T=q[1].data||[];R=q[2].data||[];O=q[3].data||{};renderOwner();
+}
+const cn=id=>(C.find(c=>c.id===id)||{name:'?'}).name;
+function renderOwner(){
+  let pk=0,pn=0;const rows=T.map(t=>({t,e:ev(t)}));rows.forEach(r=>{pk+=r.e.pl;pn+=r.e.dl});
+  $('#sum').innerHTML=card('Total tagihan',rp(pk+pn))+card('Sisa pokok',rp(pk))+card('Total denda',rp(pn),pn?'var(--bad)':'')+card('Pelanggan',C.length);
+  const sel=$('#x-c'),v=sel.value;sel.innerHTML=C.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('');if(v)sel.value=v;
+  const pend=R.filter(r=>r.status==='pending').length;$('#tr').textContent='Bukti'+(pend?' ('+pend+')':'');
+  $('#l-trx').innerHTML=rows.length?rows.map(r=>{const t=r.t,e=r.e,c=C.find(x=>x.id===t.customer_id)||{name:'?'};
+    const msg='Halo '+c.name+', mengingatkan tagihan'+(t.note?' “'+t.note+'”':'')+' sebesar '+rp(e.total)+'. Jatuh tempo '+fd(e.due)+'. Lihat dan bayar di: '+link(c);
+    return '<div class="card"><div class="row"><b>'+esc(c.name)+'</b><div style="text-align:right"><span class="k">Total sisa</span><div class="v">'+rp(e.total)+'</div></div></div>'+info(t,e)+
+    '<div class="acts">'+(e.done?'':'<button class="btn" data-a="pk" data-id="'+t.id+'">Bayar pokok</button><button class="btn s" data-a="dn" data-id="'+t.id+'">Bayar denda</button><a class="btn g" target="_blank" rel="noopener" href="'+waUrl(c.wa,msg)+'">Tagih WA</a>')+
+    '<button class="btn r" data-a="td" data-id="'+t.id+'">'+(arm===t.id?'Yakin hapus?':'Hapus')+'</button></div></div>'}).join(''):'<div class="empty">Belum ada piutang.</div>';
+  $('#l-cus').innerHTML=C.length?C.map(c=>{let s=0;T.filter(t=>t.customer_id===c.id).forEach(t=>s+=ev(t).total);
+    return '<div class="card"><div class="row"><div><b>'+esc(c.name)+'</b><div class="k">'+esc(c.wa||'tanpa WA')+'</div></div><div style="text-align:right"><span class="k">Tagihan</span><div class="v">'+rp(s)+'</div></div></div>'+
+    '<div class="acts"><button class="btn s" data-a="cp" data-id="'+c.id+'">Salin tautan</button><a class="btn g" target="_blank" rel="noopener" href="'+waUrl(c.wa,'Halo '+c.name+', ini tautan tagihanmu: '+link(c))+'">Kirim via WA</a><button class="btn r" data-a="cd" data-id="'+c.id+'">'+(arm===c.id?'Yakin hapus?':'Hapus')+'</button></div></div>'}).join(''):'<div class="empty">Belum ada pelanggan.</div>';
+  $('#l-req').innerHTML=R.length?R.map(r=>{const t=T.find(x=>x.id===r.trx_id),p=r.status==='pending';
+    return '<div class="card"><div class="row"><div><b>'+esc(t?cn(t.customer_id):'?')+'</b><div class="k">'+r.kind+' • '+new Date(r.created_at).toLocaleString('id-ID')+'</div></div><div class="v">'+rp(r.amount)+'</div></div><div class="acts">'+
+    '<button class="btn s" data-a="pf" data-p="'+esc(r.proof||'')+'">Lihat bukti</button>'+(p?'<button class="btn g" data-a="ap" data-id="'+r.id+'">✓ Approve</button><button class="btn r" data-a="rj" data-id="'+r.id+'">Tolak</button>':'<span class="b '+(r.status==='approved'?'ok':'bad')+'">'+(r.status==='approved'?'Disetujui':'Ditolak')+'</span>')+'</div></div>'}).join(''):'<div class="empty">Belum ada pengajuan pembayaran.</div>';
+}
+async function ownerPay(id,kind){
+  const e=ev(T.find(x=>x.id===id)),max=kind==='denda'?e.dl:e.pl;
+  if(max<=0){toast('Tidak ada sisa untuk dibayar.');return}
+  const v=Math.round(+prompt('Nominal pembayaran '+kind+' (maks '+rp(max)+'):',max));if(!(v>0))return;
+  const r=await sb.rpc('apply_pay',{p_trx:id,p_kind:kind,p_amt:v});toast(r.error?r.error.message:'Pembayaran dicatat.');loadAll();
+}
+async function del(tbl,id){
+  if(arm!==id){arm=id;renderOwner();return}
+  arm=null;const r=await sb.from(tbl).delete().eq('id',id);toast(r.error?r.error.message:'Dihapus.');loadAll();
+}
+function ownerBoot(){
+  app.onclick=async e=>{
+    const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,id=b.dataset.id;
+    if(a==='tab')setTab(b.dataset.v);
+    else if(a==='out'){await sb.auth.signOut();sb.removeAllChannels();loginView()}
+    else if(a==='info'){const v=prompt('Info pembayaran untuk pelanggan (mis. QRIS/DANA/rekening):',O.pay_info||'');if(v!==null){await sb.from('owners').update({pay_info:v}).eq('id',UID);loadAll()}}
+    else if(a==='pk')ownerPay(id,'pokok');else if(a==='dn')ownerPay(id,'denda');
+    else if(a==='td')del('trx',id);else if(a==='cd')del('customers',id);
+    else if(a==='cp'){const u=link(C.find(c=>c.id===id));try{await navigator.clipboard.writeText(u);toast('Tautan disalin.')}catch(x){prompt('Salin tautan:',u)}}
+    else if(a==='pf'){const r=await sb.storage.from('bukti').createSignedUrl(b.dataset.p,120);r.error?toast(r.error.message):window.open(r.data.signedUrl,'_blank')}
+    else if(a==='ap'){const r=await sb.rpc('approve_pay',{p_req:id});toast(r.error?r.error.message:'Disetujui. Sisa utang diperbarui.');loadAll()}
+    else if(a==='rj'){const r=await sb.from('pay_requests').update({status:'rejected',processed_at:new Date().toISOString()}).eq('id',id);toast(r.error?r.error.message:'Pengajuan ditolak.');loadAll()}
+  };
+  app.onsubmit=async e=>{
+    e.preventDefault();const f=e.target,k=f.dataset.f;let r;
+    if(k==='login'){login(f,e.submitter&&e.submitter.dataset.m);return}
+    if(k==='cus'){r=await sb.from('customers').insert({name:f.n.value.trim(),wa:nwa(f.w.value)||null});if(!r.error)f.reset()}
+    if(k==='trx'){if(!f.c.value){toast('Tambah pelanggan dulu.');return}
+      r=await sb.from('trx').insert({customer_id:f.c.value,amount:Math.round(+f.a.value),trx_date:f.d.value,note:f.n.value.trim()||null,fee:+f.f.value||0,tempo:+f.t.value||0,stop_pct:+f.s.value||50});
+      if(!r.error){f.a.value='';f.n.value=''}}
+    toast(r.error?r.error.message:'Tersimpan.');loadAll();
+  };
+  sb.auth.getSession().then(x=>x.data.session?start(x.data.session):loginView());
+}
+
+if(SUPABASE_URL.startsWith('ISI_'))app.innerHTML='<div class="empty">Isi SUPABASE_URL dan SUPABASE_KEY di index.html dulu.</div>';
+else if(TOKEN)custBoot();else ownerBoot();
+</script>
+</body>
+</html>
